@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#08131d">
+  <meta name="description" content="شبیه‌ساز آموزشی و ساده‌شده واحد جداسازی هوا">
+  <link rel="icon" href="data:,">
+  <title>شبیه‌ساز واحد جداسازی هوا | ASU Pro</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#" aria-label="صفحه اصلی">
+      <span class="brand-mark">ASU</span>
+      <span><strong>شبیه‌ساز واحد جداسازی هوا</strong><small>نسخه مهندسی · مدل آموزشی ساده‌شده</small></span>
+    </a>
+    <div class="top-actions">
+      <span class="live-pill"><i></i> <span id="run-state">آماده</span></span>
+      <button class="icon-button" id="export-button" type="button" aria-label="خروجی JSON" title="خروجی JSON">⇩</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="page-heading">
+      <div>
+        <p class="eyebrow">AIR SEPARATION UNIT / TRAINING MODE</p>
+        <h1>نمای کلی فرایند</h1>
+      </div>
+      <button class="primary-button" id="run-button" type="button"><span>▶</span> اجرای محاسبه</button>
+    </section>
+
+    <section class="notice" role="note">
+      <span class="notice-icon">i</span>
+      <p><strong>مدل آموزشی، نه طراحی عملیاتی:</strong> تراز مواد و توان کمپرسور تخمینی‌اند. تعادل فازی، عملکرد ستون و خواص کرایوژنیک محاسبه نمی‌شوند؛ دماهای سرد نمایش‌داده‌شده فقط نقاط تنظیم نمونه هستند.</p>
+    </section>
+
+    <section class="metric-grid" aria-label="شاخص‌های فرایندی">
+      <article class="metric-card"><span class="metric-icon blue">↗</span><div><span class="metric-label">خوراک هوای خشک</span><strong id="metric-feed">1,000 <small>kmol/h</small></strong><span class="metric-foot">بر مبنای مولی</span></div></article>
+      <article class="metric-card"><span class="metric-icon violet">ϟ</span><div><span class="metric-label">توان تخمینی کمپرسور</span><strong id="metric-power">— <small>kW</small></strong><span class="metric-foot">گاز ایده‌آل · تک‌مرحله‌ای</span></div></article>
+      <article class="metric-card"><span class="metric-icon green">◉</span><div><span class="metric-label">محصولات برآوردی</span><strong id="metric-products">— <small>kmol/h</small></strong><span class="metric-foot">N₂ + O₂ + Ar</span></div></article>
+      <article class="metric-card"><span class="metric-icon amber">✓</span><div><span class="metric-label">بسته‌شدن تراز کل</span><strong id="metric-balance">— <small>%</small></strong><span class="metric-foot" id="balance-status">در انتظار محاسبه</span></div></article>
+    </section>
+
+    <nav class="view-tabs" aria-label="نمایش‌های شبیه‌ساز">
+      <button class="view-tab active" data-view="dashboard" type="button">نمای کلی</button>
+      <button class="view-tab" data-view="pid" type="button">نقشه P&amp;ID</button>
+      <button class="view-tab" data-view="plant" type="button">نمای سه‌بعدی</button>
+      <button class="view-tab" data-view="history" type="button">تاریخچه</button>
+    </nav>
+
+    <div class="workspace">
+      <section class="primary-column">
+        <article class="panel process-panel" id="process-panel">
+          <div class="panel-heading">
+            <div><h2 id="view-title">نقشه فرایند</h2><p id="view-subtitle">برای مشاهده پارامترها، یک تجهیز را انتخاب کنید.</p></div>
+            <span class="panel-tag">LIVE · SIMPLIFIED</span>
+          </div>
+          <div class="canvas-wrap" id="pid-wrap">
+            <svg id="pid-svg" viewBox="0 0 1120 460" role="img" aria-label="نقشه تعاملی فرایند واحد جداسازی هوا"></svg>
+          </div>
+          <div class="three-wrap hidden" id="three-wrap">
+            <div id="plant-canvas" aria-label="نمای سه‌بعدی تعاملی واحد جداسازی هوا"></div>
+            <div class="three-hint">برای چرخاندن، بکشید · برای بزرگ‌نمایی، نیشگون بگیرید</div>
+          </div>
+        </article>
+
+        <article class="panel stream-panel">
+          <div class="panel-heading">
+            <div><h2>ترکیب و جریان محصول</h2><p>تفکیک ایده‌آل هر جزء؛ خلوص واقعی محاسبه نشده است.</p></div>
+            <span class="unit-tag">kmol/h</span>
+          </div>
+          <div class="stream-grid" id="stream-grid"></div>
+        </article>
+
+        <article class="panel equipment-panel">
+          <div class="panel-heading">
+            <div><h2>پایش تجهیزات</h2><p>مقادیر سرد، نقطه تنظیم نمایشی هستند و پیش‌بینی ترمودینامیکی نیستند.</p></div>
+            <span class="unit-tag">پارامترها</span>
+          </div>
+          <div class="equipment-list" id="equipment-list"></div>
+        </article>
+      </section>
+
+      <aside class="side-column">
+        <article class="panel control-panel">
+          <div class="panel-heading compact"><div><h2>شرایط عملیاتی</h2><p>ورودی‌های مدل ساده‌شده</p></div><span class="sliders-icon">☷</span></div>
+          <form id="controls-form">
+            <label class="field-label" for="feed-flow">دبی خوراک هوا <span>kmol/h</span></label>
+            <div class="input-with-unit"><input id="feed-flow" name="feedFlow" type="number" min="50" max="100000" step="50" value="1000" inputmode="decimal"><span>kmol/h</span></div>
+            <label class="field-label" for="suction-pressure">فشار مکش <span>bar(a)</span></label>
+            <div class="input-with-unit"><input id="suction-pressure" name="suctionPressure" type="number" min="0.5" max="5" step="0.001" value="1.013" inputmode="decimal"><span>bar(a)</span></div>
+            <label class="field-label" for="discharge-pressure">فشار خروجی کمپرسور <span>bar(a)</span></label>
+            <div class="input-with-unit"><input id="discharge-pressure" name="dischargePressure" type="number" min="1" max="40" step="0.5" value="5.5" inputmode="decimal"><span>bar(a)</span></div>
+            <label class="field-label" for="ambient-temperature">دمای هوای ورودی <span>°C</span></label>
+            <div class="input-with-unit"><input id="ambient-temperature" name="ambientTemperature" type="number" min="-20" max="60" step="1" value="25" inputmode="decimal"><span>°C</span></div>
+            <label class="field-label" for="aftercooler-temperature">دمای خروجی افترکولر <span>°C</span></label>
+            <div class="input-with-unit"><input id="aftercooler-temperature" name="aftercoolerTemperature" type="number" min="5" max="100" step="1" value="35" inputmode="decimal"><span>°C</span></div>
+            <label class="field-label" for="efficiency">بازده ایزنتروپیک کمپرسور <span>%</span></label>
+            <div class="input-with-unit"><input id="efficiency" name="efficiency" type="number" min="50" max="95" step="1" value="78" inputmode="decimal"><span>%</span></div>
+            <div class="form-divider"></div>
+            <p class="recovery-heading">بازیابی مفروض اجزا <span>%</span></p>
+            <label class="recovery-field" for="n2-recovery">نیتروژن <input id="n2-recovery" name="n2Recovery" type="number" min="0" max="100" step="1" value="95" inputmode="decimal"><span>%</span></label>
+            <label class="recovery-field" for="o2-recovery">اکسیژن <input id="o2-recovery" name="o2Recovery" type="number" min="0" max="100" step="1" value="99" inputmode="decimal"><span>%</span></label>
+            <label class="recovery-field" for="ar-recovery">آرگون <input id="ar-recovery" name="arRecovery" type="number" min="0" max="100" step="1" value="90" inputmode="decimal"><span>%</span></label>
+            <p class="form-error" id="form-error" role="alert" hidden></p>
+          </form>
+          <div class="assumption-note"><strong>هوای خشک مبنا</strong><br>N₂ 78.084% · O₂ 20.946% · Ar 0.934%<br><span>باقی‌مانده 0.036% (اجزای جزئی) از مدل حذف و سه جزء اصلی نرمال‌سازی می‌شوند.</span></div>
+        </article>
+
+        <article class="panel detail-panel" aria-live="polite">
+          <div class="panel-heading compact"><div><h2 id="detail-title">جزئیات تجهیز</h2><p id="detail-subtitle">یک تجهیز را از نقشه یا فهرست انتخاب کنید.</p></div><span class="detail-symbol">⌕</span></div>
+          <div id="detail-content" class="detail-content"><p class="empty-detail">پارامترها و وضعیت دما/فشار تجهیز انتخاب‌شده اینجا نمایش داده می‌شود.</p></div>
+        </article>
+
+        <article class="panel energy-panel">
+          <div class="panel-heading compact"><div><h2>برآورد انرژی</h2><p>بار حرارتی محسوس افترکولر</p></div><span class="unit-tag">kW</span></div>
+          <div class="energy-value"><strong id="cooler-duty">—</strong><span>دفع گرما</span></div>
+          <p class="energy-caption">Cp مولی ثابت 29.1 J/(mol·K). انرژی سرمایش عمیق و ریبویلر محاسبه نشده است.</p>
+        </article>
+      </aside>
+    </div>
+
+    <section class="panel history-panel hidden" id="history-panel">
+      <div class="panel-heading"><div><h2>تاریخچه محاسبات</h2><p>آخرین 20 اجرای مدل در این دستگاه نگهداری می‌شود.</p></div><button id="clear-history" class="text-button" type="button">پاک‌کردن تاریخچه</button></div>
+      <div id="history-list" class="history-list"></div>
+    </section>
+  </main>
+
+  <nav class="mobile-nav" aria-label="ناوبری">
+    <button class="mobile-nav-item active" data-view="dashboard" type="button"><span>⌂</span>نمای کلی</button>
+    <button class="mobile-nav-item" data-view="pid" type="button"><span>⌁</span>P&amp;ID</button>
+    <button class="mobile-nav-item" data-view="plant" type="button"><span>◫</span>سه‌بعدی</button>
+    <button class="mobile-nav-item" data-view="history" type="button"><span>◷</span>تاریخچه</button>
+  </nav>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
