@@ -24,6 +24,20 @@ const KEYWORDS = {
   person: /مرد|زن|پسر|دختر|مسافر|انسان|کودک|پیر|قهرمان/
 };
 
+const OBJECTS = [
+  { key: "dragon", words: /اژدها|دیو|dragon/i },
+  { key: "castle", words: /قلعه|کاخ|دژ|castle/i },
+  { key: "car", words: /ماشین|خودرو|اتومبیل|کامیون|اتوبوس|motorcycle|car|truck|bus/i },
+  { key: "animal", words: /سگ|گربه|اسب|شیر|گرگ|روباه|خرگوش|فیل|خرس|گوزن|ببر|پلنگ|گاو|گوسفند|dog|cat|horse|lion|wolf|fox|rabbit|elephant|bear|deer|tiger/i },
+  { key: "bird", words: /پرنده|عقاب|کبوتر|کلاغ|طوطی|جغد|سیمرغ|bird|eagle|owl/i },
+  { key: "house", words: /خانه|کلبه|ویلا|آپارتمان|ساختمان|house|cabin/i },
+  { key: "boat", words: /قایق|کشتی|ناو|لنج|boat|ship/i },
+  { key: "plane", words: /هواپیما|جت|هلیکوپتر|plane|helicopter/i },
+  { key: "robot", words: /ربات|آدم‌آهنی|ماشین‌آهنی|robot/i },
+  { key: "flower", words: /گل|لاله|رز|نیلوفر|flower|rose|tulip/i },
+  { key: "tree", words: /درخت|نخل|سرو|tree|palm/i }
+];
+
 const SAMPLE = "مسافری تنها در دل کویر، هنگام سپیده‌دم به راه افتاد. خورشید از پشت تپه‌های شنی بالا می‌آمد و سایه‌اش بر زمین کشیده می‌شد. شب‌ها زیر آسمان پر از ستاره می‌خوابید و به ماه خیره می‌ماند. روزی از دوردست، شهری در میان مه پیدا شد. باران بر خیابان‌های خالی می‌بارید و او دیگر تنها نبود.";
 const canvas = $("preview-canvas");
 const context = canvas.getContext("2d");
@@ -41,6 +55,12 @@ let recorder = null;
 let recordedChunks = [];
 let toastTimer = 0;
 let dictation = null;
+const aiImages = new Map();
+let generatingImage = false;
+
+function sceneImageKey(scene) {
+  return `${$("aspect-select").value}:${scene.style}:${scene.text}`;
+}
 
 function hash(text) {
   let value = 2166136261;
@@ -96,8 +116,11 @@ function buildScenes() {
   scenes = splitStory($("story-input").value.trim()).map((text, index) => {
     const tags = {};
     for (const [key, expression] of Object.entries(KEYWORDS)) tags[key] = expression.test(text);
+    for (const { key, words } of OBJECTS) tags[key] = words.test(text);
     const words = text.split(/\s+/).length;
-    return { text, tags, seed: hash(text) + index * 1013, duration: Math.max(3.6, words * 0.46 / speed), style: selectedStyle };
+    const scene = { text, tags, seed: hash(text) + index * 1013, duration: Math.max(3.6, words * 0.46 / speed), style: selectedStyle };
+    scene.image = aiImages.get(sceneImageKey(scene));
+    return scene;
   });
   updateStoryCount();
   renderTimeline();
@@ -150,151 +173,161 @@ function drawScene(target, width, height, scene, progress, time) {
   const style = STYLES[scene.style];
   const randomValue = random(scene.seed);
   const tags = scene.tags;
-  let [skyTop, skyMid, skyLow] = style.sky;
-
-  if (tags.night) {
-    skyTop = mix(skyTop, "#02030a", .85);
-    skyMid = mix(skyMid, "#0a1030", .7);
-    skyLow = mix(skyLow, "#29365a", .55);
-  }
-  if (tags.rain || tags.snow) {
-    skyTop = mix(skyTop, "#4d5967", .5);
-    skyMid = mix(skyMid, "#6b7887", .5);
-  }
-  if (tags.fire) {
-    skyMid = mix(skyMid, "#c84410", .45);
-    skyLow = mix(skyLow, "#f1a22e", .35);
-  }
-
+  const hasAiImage = scene.image?.complete && scene.image.naturalWidth;
   const horizon = height * (tags.sea ? .58 : .62 - randomValue() * .06);
-  let gradient = target.createLinearGradient(0, 0, 0, horizon);
-  gradient.addColorStop(0, skyTop);
-  gradient.addColorStop(.65, skyMid);
-  gradient.addColorStop(1, skyLow);
-  target.fillStyle = gradient;
-  target.fillRect(0, 0, width, height);
 
-  const sunX = width * (.18 + randomValue() * .64);
-  const sunY = horizon * (.28 + randomValue() * .28);
-  const sunRadius = height * (.06 + randomValue() * .025);
-
-  if (tags.night) {
-    for (let index = 0; index < Math.floor(width / 12); index++) {
-      const twinkle = .35 + .45 * Math.abs(Math.sin(time * 2 + index));
-      target.fillStyle = `rgba(255,248,220,${twinkle})`;
-      target.fillRect(randomValue() * width, randomValue() * horizon * .9, 2, 2);
-    }
-    target.fillStyle = "#f3efdc";
-    target.beginPath(); target.arc(sunX, sunY, sunRadius * .85, 0, Math.PI * 2); target.fill();
-    target.fillStyle = skyTop;
-    target.beginPath(); target.arc(sunX + sunRadius * .32, sunY - sunRadius * .12, sunRadius * .75, 0, Math.PI * 2); target.fill();
-  } else if (!tags.rain && !tags.snow) {
-    const glow = target.createRadialGradient(sunX, sunY, sunRadius * .2, sunX, sunY, sunRadius * 4);
-    glow.addColorStop(0, rgba(style.accent, .95));
-    glow.addColorStop(1, rgba(style.accent, 0));
-    target.fillStyle = glow;
-    target.fillRect(0, 0, width, horizon);
-  }
-
-  const mountainCount = tags.mountain ? 4 : 2;
-  for (let layer = 0; layer < mountainCount; layer++) {
-    const amplitude = height * (tags.mountain ? .28 : .11) * (1 - layer * .12);
-    const phase = randomValue() * 7;
-    target.fillStyle = mix(mix(skyLow, style.ground, .35 + layer * .12), "#000", layer * .035);
-    target.beginPath();
-    target.moveTo(0, horizon + 2);
-    for (let x = 0; x <= width; x += width / 55) {
-      const y = horizon - amplitude * (.45 + .45 * Math.abs(Math.sin(x / width * (3 + layer) * Math.PI + phase)) + .15 * randomValue());
-      target.lineTo(x, y);
-    }
-    target.lineTo(width, horizon + 2);
-    target.closePath();
-    target.fill();
-  }
-
-  if (tags.sea) {
-    const seaGradient = target.createLinearGradient(0, horizon, 0, height);
-    seaGradient.addColorStop(0, mix(skyLow, style.ground, .38));
-    seaGradient.addColorStop(1, mix(style.ground, "#000", .4));
-    target.fillStyle = seaGradient;
-    target.fillRect(0, horizon, width, height - horizon);
-    for (let line = 0; line < 18; line++) {
-      const y = horizon + Math.pow(line / 18, 1.55) * (height - horizon);
-      target.strokeStyle = rgba(style.accent, .18);
-      target.lineWidth = 1 + line * .12;
-      target.beginPath();
-      for (let x = 0; x <= width; x += 20) {
-        target.lineTo(x, y + Math.sin(x * .018 + time * 1.5 + line) * (2 + line * .6));
-      }
-      target.stroke();
-    }
+  if (hasAiImage) {
+    const imageRatio = scene.image.naturalWidth / scene.image.naturalHeight;
+    const canvasRatio = width / height;
+    const sourceWidth = imageRatio > canvasRatio ? scene.image.naturalHeight * canvasRatio : scene.image.naturalWidth;
+    const sourceHeight = imageRatio > canvasRatio ? scene.image.naturalHeight : scene.image.naturalWidth / canvasRatio;
+    target.drawImage(
+      scene.image,
+      (scene.image.naturalWidth - sourceWidth) / 2,
+      (scene.image.naturalHeight - sourceHeight) / 2,
+      sourceWidth,
+      sourceHeight,
+      0,
+      0,
+      width,
+      height
+    );
+    target.fillStyle = "rgba(0,0,0,.12)";
+    target.fillRect(0, 0, width, height);
   } else {
-    target.fillStyle = mix(style.ground, "#000", .18);
-    target.fillRect(0, horizon, width, height - horizon);
+    let [skyTop, skyMid, skyLow] = style.sky;
 
-    if (tags.desert) {
-      for (let dune = 0; dune < 3; dune++) {
-        target.fillStyle = mix(style.ground, "#d1a05d", .35 + dune * .18);
-        target.beginPath();
-        target.moveTo(0, height);
-        const phase = randomValue() * 7;
-        for (let x = 0; x <= width; x += 18) {
-          target.lineTo(x, horizon + height * (.05 + dune * .08) + Math.sin(x / width * (2 + dune) * Math.PI + phase) * height * .045);
-        }
-        target.lineTo(width, height);
-        target.fill();
+    if (tags.night) {
+      skyTop = mix(skyTop, "#02030a", .85);
+      skyMid = mix(skyMid, "#0a1030", .7);
+      skyLow = mix(skyLow, "#29365a", .55);
+    }
+    if (tags.rain || tags.snow) {
+      skyTop = mix(skyTop, "#4d5967", .5);
+      skyMid = mix(skyMid, "#6b7887", .5);
+    }
+    if (tags.fire) {
+      skyMid = mix(skyMid, "#c84410", .45);
+      skyLow = mix(skyLow, "#f1a22e", .35);
+    }
+
+    let gradient = target.createLinearGradient(0, 0, 0, horizon);
+    gradient.addColorStop(0, skyTop);
+    gradient.addColorStop(.65, skyMid);
+    gradient.addColorStop(1, skyLow);
+    target.fillStyle = gradient;
+    target.fillRect(0, 0, width, height);
+
+    const sunX = width * (.18 + randomValue() * .64);
+    const sunY = horizon * (.28 + randomValue() * .28);
+    const sunRadius = height * (.06 + randomValue() * .025);
+
+    if (tags.night) {
+      for (let index = 0; index < Math.floor(width / 12); index++) {
+        const twinkle = .35 + .45 * Math.abs(Math.sin(time * 2 + index));
+        target.fillStyle = `rgba(255,248,220,${twinkle})`;
+        target.fillRect(randomValue() * width, randomValue() * horizon * .9, 2, 2);
       }
-    } else if (tags.city) {
-      for (let index = 0, x = 0; x < width; index++, x += width * (.045 + randomValue() * .055)) {
-        const buildingWidth = width * (.035 + randomValue() * .055);
-        const buildingHeight = height * (.12 + randomValue() * .28);
-        target.fillStyle = mix(style.ground, "#000", .36 + index % 3 * .12);
-        target.fillRect(x, horizon - buildingHeight + height * .05, buildingWidth, buildingHeight + height * .1);
-        for (let y = horizon - buildingHeight + height * .1; y < horizon + height * .08; y += height * .035) {
-          for (let q = x + 5; q < x + buildingWidth - 5; q += 10) {
-            if (randomValue() < (tags.night ? .45 : .12)) {
-              target.fillStyle = rgba(style.accent, .72);
-              target.fillRect(q, y, 5, 7);
+      target.fillStyle = "#f3efdc";
+      target.beginPath(); target.arc(sunX, sunY, sunRadius * .85, 0, Math.PI * 2); target.fill();
+      target.fillStyle = skyTop;
+      target.beginPath(); target.arc(sunX + sunRadius * .32, sunY - sunRadius * .12, sunRadius * .75, 0, Math.PI * 2); target.fill();
+    } else if (!tags.rain && !tags.snow) {
+      const glow = target.createRadialGradient(sunX, sunY, sunRadius * .2, sunX, sunY, sunRadius * 4);
+      glow.addColorStop(0, rgba(style.accent, .95));
+      glow.addColorStop(1, rgba(style.accent, 0));
+      target.fillStyle = glow;
+      target.fillRect(0, 0, width, horizon);
+    }
+
+    const mountainCount = tags.mountain ? 4 : 2;
+    for (let layer = 0; layer < mountainCount; layer++) {
+      const amplitude = height * (tags.mountain ? .28 : .11) * (1 - layer * .12);
+      const phase = randomValue() * 7;
+      target.fillStyle = mix(mix(skyLow, style.ground, .35 + layer * .12), "#000", layer * .035);
+      target.beginPath();
+      target.moveTo(0, horizon + 2);
+      for (let x = 0; x <= width; x += width / 55) {
+        const y = horizon - amplitude * (.45 + .45 * Math.abs(Math.sin(x / width * (3 + layer) * Math.PI + phase)) + .15 * randomValue());
+        target.lineTo(x, y);
+      }
+      target.lineTo(width, horizon + 2);
+      target.closePath();
+      target.fill();
+    }
+
+    if (tags.sea) {
+      const seaGradient = target.createLinearGradient(0, horizon, 0, height);
+      seaGradient.addColorStop(0, mix(skyLow, style.ground, .38));
+      seaGradient.addColorStop(1, mix(style.ground, "#000", .4));
+      target.fillStyle = seaGradient;
+      target.fillRect(0, horizon, width, height - horizon);
+      for (let line = 0; line < 18; line++) {
+        const y = horizon + Math.pow(line / 18, 1.55) * (height - horizon);
+        target.strokeStyle = rgba(style.accent, .18);
+        target.lineWidth = 1 + line * .12;
+        target.beginPath();
+        for (let x = 0; x <= width; x += 20) {
+          target.lineTo(x, y + Math.sin(x * .018 + time * 1.5 + line) * (2 + line * .6));
+        }
+        target.stroke();
+      }
+    } else {
+      target.fillStyle = mix(style.ground, "#000", .18);
+      target.fillRect(0, horizon, width, height - horizon);
+
+      if (tags.desert) {
+        for (let dune = 0; dune < 3; dune++) {
+          target.fillStyle = mix(style.ground, "#d1a05d", .35 + dune * .18);
+          target.beginPath();
+          target.moveTo(0, height);
+          const phase = randomValue() * 7;
+          for (let x = 0; x <= width; x += 18) {
+            target.lineTo(x, horizon + height * (.05 + dune * .08) + Math.sin(x / width * (2 + dune) * Math.PI + phase) * height * .045);
+          }
+          target.lineTo(width, height);
+          target.fill();
+        }
+      } else if (tags.city) {
+        for (let index = 0, x = 0; x < width; index++, x += width * (.045 + randomValue() * .055)) {
+          const buildingWidth = width * (.035 + randomValue() * .055);
+          const buildingHeight = height * (.12 + randomValue() * .28);
+          target.fillStyle = mix(style.ground, "#000", .36 + index % 3 * .12);
+          target.fillRect(x, horizon - buildingHeight + height * .05, buildingWidth, buildingHeight + height * .1);
+          for (let y = horizon - buildingHeight + height * .1; y < horizon + height * .08; y += height * .035) {
+            for (let q = x + 5; q < x + buildingWidth - 5; q += 10) {
+              if (randomValue() < (tags.night ? .45 : .12)) {
+                target.fillStyle = rgba(style.accent, .72);
+                target.fillRect(q, y, 5, 7);
+              }
             }
           }
         }
-      }
-    } else if (tags.forest) {
-      for (let index = 0; index < 34; index++) {
-        const x = randomValue() * width;
-        const y = horizon + randomValue() * (height - horizon) * .9;
-        const size = height * (.055 + (y - horizon) / (height - horizon) * .14);
-        target.fillStyle = mix(style.ground, "#0b411f", .45 + index % 4 * .1);
-        target.beginPath();
-        target.moveTo(x, y - size * 1.8);
-        target.lineTo(x - size, y);
-        target.lineTo(x + size, y);
-        target.fill();
-        target.fillRect(x - size * .12, y, size * .24, size * .9);
+      } else if (tags.forest) {
+        for (let index = 0; index < 34; index++) {
+          const x = randomValue() * width;
+          const y = horizon + randomValue() * (height - horizon) * .9;
+          const size = height * (.055 + (y - horizon) / (height - horizon) * .14);
+          target.fillStyle = mix(style.ground, "#0b411f", .45 + index % 4 * .1);
+          target.beginPath();
+          target.moveTo(x, y - size * 1.8);
+          target.lineTo(x - size, y);
+          target.lineTo(x + size, y);
+          target.fill();
+          target.fillRect(x - size * .12, y, size * .24, size * .9);
+        }
       }
     }
+
+    const fog = target.createLinearGradient(0, horizon - height * .16, 0, horizon + height * .16);
+    fog.addColorStop(0, rgba(skyLow, 0));
+    fog.addColorStop(.5, rgba(skyLow, tags.rain ? .32 : .18));
+    fog.addColorStop(1, rgba(skyLow, 0));
+    target.fillStyle = fog;
+    target.fillRect(0, horizon - height * .16, width, height * .32);
   }
 
-  const fog = target.createLinearGradient(0, horizon - height * .16, 0, horizon + height * .16);
-  fog.addColorStop(0, rgba(skyLow, 0));
-  fog.addColorStop(.5, rgba(skyLow, tags.rain ? .32 : .18));
-  fog.addColorStop(1, rgba(skyLow, 0));
-  target.fillStyle = fog;
-  target.fillRect(0, horizon - height * .16, width, height * .32);
-
-  if (tags.person) {
-    const personX = width * (.32 + randomValue() * .36);
-    const personY = horizon + height * (.16 + progress * .015);
-    const unit = height * .018;
-    target.fillStyle = "#09090c";
-    target.beginPath(); target.arc(personX, personY - unit * 7, unit * .9, 0, Math.PI * 2); target.fill();
-    target.beginPath();
-    target.moveTo(personX - unit, personY - unit * 6);
-    target.lineTo(personX + unit, personY - unit * 6);
-    target.lineTo(personX + unit * 1.5, personY);
-    target.lineTo(personX - unit * 1.5, personY);
-    target.closePath(); target.fill();
-  }
+  drawObjects(target, width, height, horizon, scene, progress);
 
   if (tags.rain) {
     target.strokeStyle = "rgba(205,225,255,.38)";
@@ -327,6 +360,119 @@ function drawScene(target, width, height, scene, progress, time) {
   vignette.addColorStop(1, "rgba(0,0,0,.58)");
   target.fillStyle = vignette;
   target.fillRect(0, 0, width, height);
+}
+
+function drawObjects(target, width, height, horizon, scene, progress) {
+  const found = OBJECTS.filter(({ key }) => scene.tags[key]);
+  if (scene.tags.person) found.unshift({ key: "person" });
+  if (!found.length) return;
+
+  const colors = {
+    dark: "#17131b", light: "#e9c99a", red: "#bd4f3c",
+    green: "#4b8a57", blue: "#5085a8", gold: "#e9b64d"
+  };
+  const scale = Math.min(width, height) / 720;
+  const groundY = Math.min(height * .86, horizon + height * .35);
+  const spacing = Math.min(width * .23, height * .3);
+  const items = found.slice(0, 5);
+  items.forEach(({ key }, index) => {
+    const x = width / 2 + (index - (items.length - 1) / 2) * spacing;
+    const y = groundY + Math.sin(progress * Math.PI) * height * .012;
+    target.save();
+    target.translate(x, y);
+    target.scale(scale, scale);
+    target.lineJoin = "round";
+    target.lineCap = "round";
+    target.fillStyle = colors.dark;
+    target.strokeStyle = colors.dark;
+    target.lineWidth = 7;
+
+    if (key === "person") {
+      target.fillStyle = colors.light;
+      target.beginPath(); target.arc(0, -112, 22, 0, Math.PI * 2); target.fill();
+      target.fillStyle = colors.blue;
+      target.beginPath(); target.moveTo(-25, -84); target.lineTo(25, -84); target.lineTo(34, -12); target.lineTo(-34, -12); target.closePath(); target.fill();
+      target.strokeStyle = colors.dark; target.lineWidth = 12;
+      target.beginPath(); target.moveTo(-15, -12); target.lineTo(-20, 0); target.moveTo(15, -12); target.lineTo(20, 0);
+      target.moveTo(-20, -74); target.lineTo(-40, -36); target.moveTo(20, -74); target.lineTo(40, -40); target.stroke();
+    } else if (key === "dragon") {
+      target.fillStyle = colors.green;
+      target.beginPath(); target.ellipse(0, -62, 70, 38, -.12, 0, Math.PI * 2); target.fill();
+      target.beginPath(); target.moveTo(-28, -78); target.lineTo(-115, -150); target.lineTo(-92, -56); target.lineTo(-48, -35); target.fill();
+      target.beginPath(); target.moveTo(45, -72); target.lineTo(105, -112); target.lineTo(92, -70); target.lineTo(130, -40); target.lineTo(58, -45); target.fill();
+      target.beginPath(); target.ellipse(68, -102, 39, 27, -.2, 0, Math.PI * 2); target.fill();
+      target.fillStyle = colors.gold; target.beginPath(); target.arc(82, -108, 5, 0, Math.PI * 2); target.fill();
+      target.fillStyle = colors.red; target.beginPath(); target.moveTo(87, -87); target.lineTo(132, -76); target.lineTo(88, -77); target.fill();
+      target.strokeStyle = colors.green; target.lineWidth = 12;
+      target.beginPath(); target.moveTo(-32, -40); target.lineTo(-42, -4); target.moveTo(35, -40); target.lineTo(42, -4); target.stroke();
+      target.fillStyle = colors.gold;
+      for (let spike = -28; spike <= 28; spike += 24) { target.beginPath(); target.moveTo(spike, -92); target.lineTo(spike + 11, -116); target.lineTo(spike + 18, -87); target.fill(); }
+    } else if (key === "castle") {
+      target.fillStyle = "#9c7560";
+      target.fillRect(-105, -135, 210, 135); target.fillRect(-145, -175, 55, 175); target.fillRect(90, -175, 55, 175);
+      target.fillStyle = colors.red;
+      for (const towerX of [-145, 90]) {
+        target.beginPath(); target.moveTo(towerX - 8, -175); target.lineTo(towerX + 27, -225); target.lineTo(towerX + 62, -175); target.fill();
+      }
+      target.fillStyle = "#30202a";
+      target.beginPath(); target.moveTo(-28, 0); target.lineTo(-28, -75); target.quadraticCurveTo(0, -120, 28, -75); target.lineTo(28, 0); target.fill();
+      target.fillStyle = colors.gold;
+      for (const wx of [-72, 72]) { target.fillRect(wx - 8, -110, 16, 24); }
+    } else if (key === "car") {
+      target.fillStyle = colors.red;
+      target.beginPath(); target.moveTo(-115, -22); target.lineTo(-90, -70); target.lineTo(-38, -88); target.lineTo(50, -82); target.lineTo(92, -28); target.lineTo(112, -15); target.lineTo(108, 0); target.lineTo(-108, 0); target.closePath(); target.fill();
+      target.fillStyle = colors.blue;
+      target.beginPath(); target.moveTo(-64, -66); target.lineTo(-32, -78); target.lineTo(8, -76); target.lineTo(32, -30); target.lineTo(-76, -30); target.fill();
+      target.fillStyle = "#17131b";
+      for (const wx of [-67, 68]) { target.beginPath(); target.arc(wx, 0, 22, 0, Math.PI * 2); target.fill(); target.fillStyle = "#d7d0c4"; target.beginPath(); target.arc(wx, 0, 9, 0, Math.PI * 2); target.fill(); target.fillStyle = "#17131b"; }
+    } else if (key === "animal") {
+      target.fillStyle = colors.gold;
+      target.beginPath(); target.ellipse(0, -49, 67, 39, 0, 0, Math.PI * 2); target.fill();
+      target.beginPath(); target.arc(62, -75, 30, 0, Math.PI * 2); target.fill();
+      target.beginPath(); target.moveTo(45, -98); target.lineTo(42, -126); target.lineTo(63, -104); target.fill();
+      target.beginPath(); target.moveTo(68, -98); target.lineTo(88, -123); target.lineTo(84, -92); target.fill();
+      target.strokeStyle = colors.gold; target.lineWidth = 12;
+      target.beginPath(); target.moveTo(-38, -25); target.lineTo(-42, 0); target.moveTo(35, -25); target.lineTo(40, 0); target.moveTo(-62, -61); target.quadraticCurveTo(-98, -92, -100, -61); target.stroke();
+      target.fillStyle = colors.dark; target.beginPath(); target.arc(73, -80, 3, 0, Math.PI * 2); target.fill();
+    } else if (key === "bird") {
+      target.fillStyle = colors.blue;
+      target.beginPath(); target.ellipse(0, -65, 50, 29, -.15, 0, Math.PI * 2); target.fill();
+      target.beginPath(); target.ellipse(-4, -71, 22, 11, -.65, 0, Math.PI * 2); target.fill();
+      target.beginPath(); target.arc(39, -83, 18, 0, Math.PI * 2); target.fill();
+      target.fillStyle = colors.gold; target.beginPath(); target.moveTo(54, -82); target.lineTo(78, -74); target.lineTo(54, -68); target.fill();
+      target.strokeStyle = colors.dark; target.lineWidth = 5; target.beginPath(); target.moveTo(-10, -38); target.lineTo(-8, -4); target.moveTo(12, -38); target.lineTo(14, -4); target.stroke();
+    } else if (key === "house") {
+      target.fillStyle = "#d8bc91"; target.fillRect(-90, -105, 180, 105);
+      target.fillStyle = colors.red; target.beginPath(); target.moveTo(-112, -100); target.lineTo(0, -188); target.lineTo(112, -100); target.closePath(); target.fill();
+      target.fillStyle = "#49343a"; target.fillRect(-22, -58, 44, 58);
+      target.fillStyle = colors.gold; target.fillRect(-70, -74, 34, 30); target.fillRect(36, -74, 34, 30);
+    } else if (key === "boat") {
+      target.fillStyle = "#76513e"; target.beginPath(); target.moveTo(-112, -36); target.lineTo(110, -36); target.lineTo(70, 0); target.lineTo(-75, 0); target.closePath(); target.fill();
+      target.fillStyle = "#f3dfb2"; target.beginPath(); target.moveTo(-8, -145); target.lineTo(-8, -44); target.lineTo(-83, -44); target.closePath(); target.fill();
+      target.fillStyle = colors.red; target.beginPath(); target.moveTo(3, -126); target.lineTo(3, -44); target.lineTo(77, -44); target.closePath(); target.fill();
+      target.strokeStyle = colors.dark; target.lineWidth = 7; target.beginPath(); target.moveTo(-10, -150); target.lineTo(-10, -35); target.stroke();
+    } else if (key === "plane") {
+      target.fillStyle = "#e8e4d8";
+      target.beginPath(); target.moveTo(-120, -53); target.lineTo(-30, -55); target.lineTo(35, -113); target.lineTo(61, -108); target.lineTo(25, -51); target.lineTo(108, -39); target.lineTo(118, -24); target.lineTo(20, -26); target.lineTo(-28, 4); target.lineTo(-45, 0); target.lineTo(-31, -27); target.lineTo(-110, -34); target.closePath(); target.fill();
+      target.fillStyle = colors.red; target.beginPath(); target.moveTo(-108, -34); target.lineTo(-130, -67); target.lineTo(-119, -69); target.lineTo(-77, -40); target.fill();
+    } else if (key === "robot") {
+      target.fillStyle = colors.blue; target.fillRect(-47, -111, 94, 88); target.fillRect(-58, -17, 116, 72);
+      target.fillStyle = "#d9d4c7"; target.fillRect(-28, -85, 15, 15); target.fillRect(13, -85, 15, 15);
+      target.strokeStyle = colors.dark; target.lineWidth = 7; target.beginPath(); target.moveTo(-30, 55); target.lineTo(-35, 83); target.moveTo(30, 55); target.lineTo(35, 83); target.moveTo(-58, 0); target.lineTo(-82, 30); target.moveTo(58, 0); target.lineTo(82, 30); target.stroke();
+      target.beginPath(); target.moveTo(0, -111); target.lineTo(0, -132); target.stroke(); target.fillStyle = colors.red; target.beginPath(); target.arc(0, -138, 7, 0, Math.PI * 2); target.fill();
+    } else if (key === "flower") {
+      target.strokeStyle = colors.green; target.lineWidth = 10; target.beginPath(); target.moveTo(0, 0); target.lineTo(0, -92); target.stroke();
+      target.fillStyle = colors.green; target.beginPath(); target.ellipse(-20, -45, 23, 10, -.45, 0, Math.PI * 2); target.fill();
+      target.fillStyle = colors.red;
+      for (let petal = 0; petal < 6; petal++) { const angle = petal * Math.PI / 3; target.beginPath(); target.ellipse(Math.cos(angle) * 25, -111 + Math.sin(angle) * 25, 16, 22, angle, 0, Math.PI * 2); target.fill(); }
+      target.fillStyle = colors.gold; target.beginPath(); target.arc(0, -111, 15, 0, Math.PI * 2); target.fill();
+    } else if (key === "tree") {
+      target.fillStyle = "#6b4934"; target.fillRect(-17, -100, 34, 100);
+      target.fillStyle = colors.green;
+      for (const [cx, cy, radius] of [[0, -130, 58], [-39, -102, 43], [39, -103, 42]]) { target.beginPath(); target.arc(cx, cy, radius, 0, Math.PI * 2); target.fill(); }
+    }
+    target.restore();
+  });
 }
 
 function drawCaption(target, width, height, scene, progress, index) {
@@ -407,7 +553,7 @@ function previewScene(index) {
   document.querySelectorAll(".scene-card").forEach((card, cardIndex) => card.classList.toggle("active", cardIndex === currentScene));
 }
 
-function renderTimeline() {
+function renderTimeline(activeIndex = 0) {
   const timeline = $("timeline");
   timeline.innerHTML = "";
   scenes.forEach((scene, index) => {
@@ -429,7 +575,7 @@ function renderTimeline() {
     });
     timeline.append(card);
   });
-  if (scenes.length) previewScene(0);
+  if (scenes.length) previewScene(activeIndex);
 }
 
 function currentSceneInfo(elapsed) {
@@ -456,6 +602,58 @@ function showToast(message) {
   toast.classList.add("show");
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => toast.classList.remove("show"), 3800);
+}
+
+async function generateSceneImage() {
+  if (generatingImage) return;
+  if (!scenes.length) {
+    showToast("ابتدا متن داستان را بنویسید.");
+    return;
+  }
+
+  const index = Math.max(0, currentScene);
+  const scene = scenes[index];
+  const key = sceneImageKey(scene);
+  const button = $("ai-button");
+  const previousStatus = $("status-pill").textContent;
+  generatingImage = true;
+  button.disabled = true;
+  button.textContent = "در حال تولید…";
+  $("status-pill").textContent = "تولید تصویر AI";
+
+  try {
+    const response = await fetch("/api/generate-image", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: `${STYLES[scene.style].name} visual style. ${scene.text}`,
+        aspect: $("aspect-select").value
+      })
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || `خطای سرور (${response.status})`);
+    if (typeof result.image !== "string" || !result.image.startsWith("data:image/")) {
+      throw new Error("پاسخ سرور تصویر معتبر نداشت.");
+    }
+
+    const image = new Image();
+    image.src = result.image;
+    await image.decode();
+    aiImages.set(key, image);
+    const matchingIndex = scenes.findIndex(item => sceneImageKey(item) === key);
+    if (matchingIndex >= 0) {
+      scenes[matchingIndex].image = image;
+      renderTimeline(matchingIndex);
+    }
+    showToast("تصویر AI روی Canvas قرار گرفت.");
+  } catch (error) {
+    showToast(`تولید تصویر انجام نشد: ${error.message}`);
+  } finally {
+    generatingImage = false;
+    button.disabled = false;
+    button.textContent = "پس‌زمینهٔ AI";
+    if (!playing) $("status-pill").textContent = previousStatus === "تولید تصویر AI" ? "آماده" : previousStatus;
+  }
 }
 
 function say(text) {
@@ -663,6 +861,7 @@ $("play-button").addEventListener("click", () => play());
 $("stage-play").addEventListener("click", () => play());
 $("pause-button").addEventListener("click", () => paused ? resumePlayback() : pausePlayback());
 $("export-button").addEventListener("click", () => play({ record: true }));
+$("ai-button").addEventListener("click", generateSceneImage);
 $("progress").addEventListener("input", event => {
   if (!scenes.length) return;
   const percent = Number(event.target.value);
