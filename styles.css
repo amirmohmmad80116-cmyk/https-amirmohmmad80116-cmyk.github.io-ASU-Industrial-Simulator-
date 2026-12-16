@@ -213,6 +213,8 @@ select {
 }
 .transport button:disabled { opacity: .45; cursor: default; }
 .transport .primary-button { border-color: var(--gold); background: var(--gold); color: #201506; font-weight: 800; }
+#ai-button { border-color: #8060ce; color: #d7c8ff; }
+#ai-button:disabled { opacity: .55; cursor: wait; }
 
 .progress-row { gap: 8px; direction: ltr; margin-top: 9px; color: var(--muted); font-size: 10px; }
 .progress-row input { flex: 1; accent-color: var(--gold); }
